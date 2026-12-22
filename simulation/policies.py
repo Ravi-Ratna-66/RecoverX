@@ -14,7 +14,13 @@ MAX_RECOVERY_ATTEMPTS = 3
 
 def guardrail_action(recovery_attempts, amount, contact_allowed):
     """The action forced by a business rule, or None if no rule applies.
-    Same rules as agents/guardrails.py."""
+
+    These are the hard rules of agents/guardrails.py (contact permission,
+    attempt limit, amount limit; the discount limit is applied in
+    recoverx_policy). guardrails.py also escalates every decision whose ML
+    probability is below 30%. That rule is left out here on purpose: it is a
+    policy choice, not a safety rule, and in the simulation it costs revenue
+    (see rules_policy_v1 and results/agent_eval.json)."""
     if not contact_allowed:
         return "DO_NOT_CONTACT"
     if recovery_attempts >= MAX_RECOVERY_ATTEMPTS:

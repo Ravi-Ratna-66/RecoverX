@@ -235,52 +235,77 @@ The executor also records the action and timestamp.
 
 Recovery Simulation
 
-After building the individual components, I created a simulation to see how RecoverX would perform across failed and abandoned transactions.
+After building the individual components, I created a simulation to see how RecoverX would perform across all 11,043 failed and abandoned transactions.
+
+How the simulation is kept fair:
+
+- Every transaction has a ground-truth recovery chance (`true_recovery_probability`), saved by the dataset generator. Strategies never see it; only the scoring does.
+- One outcome model (`simulation/outcome_model.py`) turns an action and that chance into a success chance. Every strategy is scored with the same function.
+- The same random draw per transaction is used for every strategy, so a strategy can only win by choosing better actions, not by luck.
+- Headline numbers are expected values (success chance x amount collected), so they have no sampling noise. A discount counts as collecting only 95% of the amount.
+
+The action effects in the outcome model are assumptions, not measurements (for example, that an alternative payment method helps a bank decline more than a retry does). I have no real data on how well each action works, so I also report the result with the failure-specific bonuses switched off.
 
 Run:
 
 python simulation/recovery_simulator.py
-
-The simulation calculates:
-
-Total revenue at risk
-Recovered revenue
-Recovery rate
-Recovered transactions
-Action distribution
-Recovery by failure reason
-Recovery by payment method
-Baseline Comparison
-
-I also wanted to compare RecoverX with a simpler strategy.
-
-So I created a baseline comparison between:
-
-No Recovery
-Naive Recovery
-RecoverX
-
-Run:
-
 python simulation/baseline_comparison.py
 
-In my latest simulation:
+Baseline Comparison
 
-Revenue at Risk:       ₹2.89 Cr
-RecoverX Recovered:    ₹97.90 Lakh
-Recovery Rate:         33.91%
-Transaction Recovery:  35.05%
+Strategies compared:
 
-Compared with the naive recovery strategy:
+- No recovery: do nothing.
+- Naive retry: retry every failed payment the customer allows contact for, with no guardrails.
+- Naive retry + guardrails: the same, but obeying RecoverX's guardrails. This shows what the safety rules alone cost.
+- Rules v1: my original hand-written RecoverX rules.
+- RecoverX: apply the guardrails (contact permission, at most 3 attempts, human review above Rs 50,000, no discount above Rs 20,000), then choose the action with the highest expected recovered revenue using the ML model's predicted probability.
 
-Naive Recovery:        ₹67.69 Lakh
-RecoverX:              ₹97.90 Lakh
+Results (revenue at risk: Rs 2.89 Cr; full numbers in `results/simulation_summary.json`):
 
+| Strategy | Expected recovery | vs naive retry | Without action bonuses |
+|---|---|---|---|
+| Naive retry | 42.72% | - | 41.22% |
+| Naive retry + guardrails | 41.58% | -2.67% | 40.23% (-2.40%) |
+| Rules v1 | 40.69% | -4.75% | 37.18% (-9.78%) |
+| RecoverX | 48.54% | +13.63% | 41.51% (+0.71%) |
 
-Revenue Uplift:        ₹30.20 Lakh
-Uplift Percentage:     44.62%
+What I learned from this:
 
-These are results from my synthetic simulation, so they should not be considered real-world Razorpay performance.
+- My first version of this comparison reported a 44.62% uplift, but it gave the naive strategy a flat 25% success chance while RecoverX's chance was computed differently. Scored fairly, the original rules were 4.75% worse than retrying everything, mainly because they sent 44% of transactions to human review.
+- The guardrails cost 2.67% of revenue compared with retrying everything. That is the price of the safety rules, and I think it is worth paying.
+- Almost all of RecoverX's gain comes from matching the action to the failure reason. Without the assumed action bonuses it is only 0.71% better than naive retry. So the result is only as good as the assumptions about action effects, which in a real system would have to come from A/B tests.
+- With these action effects, the best action depends on the failure reason, not on the ML probability, so the ML model does not change which action is chosen. It would matter if actions had costs that only pay off for likely recoveries (for example a human agent's time), which this simulation does not model.
+
+These are results from a synthetic simulation, so they should not be considered real-world Razorpay performance.
+
+LLM Agent Evaluation
+
+The simulation uses the rule-based policy, so it says nothing about the LLM agents. To measure the agents themselves, `evaluation/agent_eval.py` runs the full agent path (ML prediction, Diagnosis Agent, Decision Agent, guardrails) on a fixed random sample of failed transactions with real LLM calls, and records how often each agent's answer came from the LLM rather than its fallback, how often the guardrails had to override the LLM, how often it agreed with the RecoverX policy, latency, and expected revenue under the same outcome model.
+
+The agents only ever see the fields known when the payment fails (`agents/agent_input.py`). Earlier versions passed whole CSV rows to the LLM, including the `recovered` outcome column.
+
+Run (needs GROQ_API_KEY in .env; 2 LLM calls per transaction):
+
+python evaluation/agent_eval.py --n 40
+
+Results on 40 transactions (openai/gpt-oss-120b on Groq, seed 42; full records in `results/agent_eval.json`):
+
+| Measure | Result |
+|---|---|
+| Answers that came from the LLM (not the fallback) | 100% (Diagnosis and Decision) |
+| API errors | 0% |
+| Decisions the guardrails overrode | 20% (8 of 40) |
+| Final action same as the RecoverX policy | 67.5% |
+| Latency per transaction (two LLM calls) | 14.1 s median |
+| Expected recovery: agents / RecoverX policy / naive retry | 48.75% / 52.35% / 45.37% |
+
+What I learned from this:
+
+- All 8 overrides came from one guardrail: "escalate if the ML probability is below 30%". The LLM chose a reasonable action (for example an alternative payment for an expired card), and the guardrail replaced it with human review. In the simulation that same rule is what made Rules v1 lose revenue, so it is the first thing I would reconsider.
+- On this sample the agent path beats naive retry (48.75% vs 45.37%) but trails the rule-based RecoverX policy (52.35%), which costs nothing and runs instantly. For decisions this simple, the rules are the better choice; the LLM's value is the written diagnosis and reasoning for each case, which the dashboard shows.
+- 40 transactions is a small sample, so treat these as indicative.
+
 
 Dashboard
 
@@ -320,36 +345,28 @@ Action Executor
 Final Action
 Testing
 
-I also added automated tests using Pytest.
-
-Currently I have 8 tests covering:
-
-ML prediction
-Guardrails
-Action Executor
+I added automated tests using Pytest, and GitHub Actions runs them on every push. CI also re-runs the simulation and checks that it reproduces the committed results.
 
 Run:
 
 pytest -v
 
-Current result:
+Current result: 22 passed. The tests cover:
 
-8 passed
+ML prediction
+Guardrails
+Action Executor
+The outcome model (bonuses, caps, discount cost)
+The policies (guardrails first, suited actions, discount limit)
+That all strategies are scored with the same outcome model
+That the LLM agents never see outcome columns
 
-Some of the things tested include:
-
-Retry execution
-Reminder execution
-Alternative payment execution
-Contact permission
-Too many recovery attempts
-ML probability output
-ML recovery level
 Project Structure : 
 RazorPay-Buildathon/
 │
 ├── agents/
 │   ├── __init__.py
+│   ├── agent_input.py
 │   ├── diagnosis_agent.py
 │   ├── decision_agent.py
 │   ├── guardrails.py
@@ -372,14 +389,26 @@ RazorPay-Buildathon/
 │   ├── train_model.py
 │   └── recovery_model.pkl
 │
+├── evaluation/
+│   └── agent_eval.py
+│
+├── results/
+│   ├── simulation_summary.json
+│   └── agent_eval.json
+│
 ├── simulation/
 │   ├── baseline_comparison.py
+│   ├── outcome_model.py
+│   ├── policies.py
 │   └── recovery_simulator.py
 │
 ├── tests/
+│   ├── test_agent_input.py
 │   ├── test_executor.py
 │   ├── test_guardrails.py
-│   └── test_ml.py
+│   ├── test_ml.py
+│   ├── test_outcome_model.py
+│   └── test_policies.py
 │
 ├── main.py
 ├── pytest.ini
