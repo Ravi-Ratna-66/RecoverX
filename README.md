@@ -1,435 +1,289 @@
 # RecoverX
 
-## Autonomous AI-Powered Revenue Recovery
+**AI-assisted recovery for failed payments and abandoned checkouts.**
 
-RecoverX is an AI-powered revenue recovery system designed to identify failed or abandoned payment transactions, estimate their probability of recovery, understand why the payment failed, select an appropriate recovery strategy, validate that decision using deterministic guardrails, and execute the recovery action.
+RecoverX looks at a failed or abandoned payment, estimates how likely it is to be recovered, works out why it failed, chooses a recovery action, checks that action against fixed business rules, and then carries it out (simulated).
 
-The system combines machine learning, LLM-based agents, deterministic safety rules, and simulation analytics into an end-to-end autonomous recovery workflow.
+It combines a machine learning model, two LLM agents, a deterministic guardrail layer, and a simulation that compares RecoverX with simpler strategies on equal terms.
 
+**Live demo: [recoverx.streamlit.app](https://recoverx.streamlit.app/)**
 
-## Problem
+[![CI](https://github.com/Ravi-Ratna-66/RazorPay-Buildathon/actions/workflows/ci.yml/badge.svg)](https://github.com/Ravi-Ratna-66/RazorPay-Buildathon/actions/workflows/ci.yml)
 
-Failed payments and abandoned checkouts can result in significant revenue leakage.
+All data is synthetic. The results below come from a simulation, not from real payments.
 
-A simple recovery system may apply the same action to every failed transaction, such as repeatedly retrying a payment.
+---
 
-However, different payment failures require different strategies.
+## The problem
 
-For example:
+Failed payments and abandoned checkouts leak revenue. The simplest response is to retry every failed payment, but different failures need different handling:
 
-- A temporary network error may benefit from a retry.
-- A bank decline may require an alternative payment method.
-- An abandoned checkout may require a reminder.
-- An expired card should not repeatedly retry the same card.
-- A customer who has opted out of communication should not be contacted.
+- A temporary network error is worth retrying.
+- A bank decline usually needs a different payment method.
+- An abandoned checkout needs a reminder, not a retry.
+- An expired card should not be retried at all.
+- A customer who opted out of communication must not be contacted.
 
-RecoverX addresses this problem by combining predictive modeling with contextual AI reasoning and deterministic safety controls.
+RecoverX matches the action to the failure, and never lets an AI decision run without passing the business rules first.
 
+---
 
-## Solution
+## How it works
 
-RecoverX follows an autonomous recovery pipeline:
+```
+Failed / abandoned transaction
+            |
+            v
+   ML recovery model      -> how likely is this to be recovered?
+            |
+            v
+    Diagnosis Agent (LLM) -> why did it fail, what are the key factors?
+            |
+            v
+    Decision Agent (LLM)  -> which action?
+            |
+            v
+     Guardrail engine     -> deterministic checks; can override the LLM
+            |
+            v
+     Action executor      -> RETRY / ALTERNATIVE_PAYMENT / REMINDER / DISCOUNT / ESCALATE / DO_NOT_CONTACT
+```
 
-Failed / Abandoned Transaction
-              |
-              v
-       ML Recovery Model
-              |
-              v
-       Diagnosis Agent
-              |
-              v
-        Decision Agent
-              |
-              v
-       Guardrail Engine
-              |
-              v
-        Action Executor
-              |
-              v
-        Recovery Action
+---
 
+## Results
 
-        1. Synthetic Dataset
+### Strategy comparison (simulation, 11,043 failed transactions)
 
-I created a synthetic dataset containing 50,000 transactions.
-
-The dataset contains information such as:
-
-Transaction amount
-Payment method
-Payment status
-Failure reason
-Customer age
-Customer tenure
-Previous successful payments
-Previous failed payments
-Customer lifetime value
-Recovery attempts
-Time since failure
-Contact permission
-Revenue at risk
-Recovery result
-
-I used Faker and Python to generate the dataset.
-
-To generate the dataset:
-
-python data/generate_dataset.py
-2. Data Analysis
-
-Before training the model, I analyzed the dataset to understand the payment failures and recovery patterns.
-
-I looked at things like:
-
-Which payment failures happen most often
-Which failure reasons have better recovery rates
-Which payment methods recover better
-How previous payment history affects recovery
-How recovery attempts affect the result
-
-Run:
-
-python ml/eda.py
-3. ML Recovery Prediction
-
-The first important part of RecoverX is the ML model.
-
-The model predicts:
-
-"How likely is this failed transaction to be recovered?"
-
-I tested:
-
-Logistic Regression
-Random Forest
-
-The final model achieved around 75% ROC-AUC on the test data.
-
-The model gives an output like:
-
-{
-    "recovery_probability": 73.81,
-    "recovery_level": "HIGH"
-}
-
-The probability from the ML model is then passed to the AI agents.
-
-To train the model:
-
-python ml/train_model.py
-
-4. Diagnosis Agent
-
-After the ML model predicts the recovery probability, the Diagnosis Agent looks at the transaction in more detail.
-
-I use Groq and an LLM for this part.
-
-The agent looks at:
-
-Why the payment failed
-Payment method
-Customer payment history
-Customer lifetime value
-Customer tenure
-Time since failure
-Previous recovery attempts
-Contact permission
-ML recovery probability
-
-For example, if the payment failed because of a bank decline and the customer has a good payment history, the agent may identify that another payment method could work better.
-
-The output is structured JSON like:
-
-{
-    "diagnosis": "Payment failed due to a bank decline...",
-    "recovery_potential": "HIGH",
-    "key_factors": [
-        "bank_declined",
-        "strong payment history",
-        "high customer lifetime value"
-    ],
-    "recommended_strategy": "ALTERNATIVE_PAYMENT"
-}
-
-I also added a fallback so that the system does not break if the LLM returns an invalid response.
-
-5. Decision Agent
-
-The Diagnosis Agent explains the situation, but another agent is responsible for making the final recovery decision.
-
-The Decision Agent receives:
-
-Transaction information
-ML prediction
-Diagnosis Agent output
-
-It can choose from:
-
-RETRY
-ALTERNATIVE_PAYMENT
-REMINDER
-DISCOUNT
-ESCALATE
-DO_NOT_CONTACT
-
-For example:
-
-{
-    "action": "ALTERNATIVE_PAYMENT",
-    "confidence": 0.92,
-    "reason": "Bank decline suggests using another payment method."
-}
-
-I also added validation and fallback logic here so the whole workflow does not depend completely on a successful LLM response.
-
-6. Guardrail Engine
-
-This is one of the parts I wanted to keep deterministic.
-
-I did not want an LLM to directly execute a payment recovery action without checking it first.
-
-The Guardrail Engine checks things such as:
-
-Contact permission
-
-If the customer has not allowed contact:
-
-DO_NOT_CONTACT
-Recovery attempts
-
-If the transaction has already been retried too many times:
-
-ESCALATE
-Action validation
-
-Only supported actions can reach the executor.
-
-So the basic idea is:
-
-AI Decision
-     |
-     v
-Guardrails
-     |
-     v
-Safe Action
-
-7. Action Executor
-
-Once the Guardrail Engine approves the action, the Action Executor performs the simulated recovery action.
-
-For example:
-
-RETRY
-Payment retry initiated
-ALTERNATIVE_PAYMENT
-Alternative payment methods generated
-REMINDER
-Payment reminder generated
-ESCALATE
-Transaction sent for human review
-
-The executor also records the action and timestamp.
-
-Recovery Simulation
-
-After building the individual components, I created a simulation to see how RecoverX would perform across all 11,043 failed and abandoned transactions.
-
-How the simulation is kept fair:
-
-- Every transaction has a ground-truth recovery chance (`true_recovery_probability`), saved by the dataset generator. Strategies never see it; only the scoring does.
-- One outcome model (`simulation/outcome_model.py`) turns an action and that chance into a success chance. Every strategy is scored with the same function.
-- The same random draw per transaction is used for every strategy, so a strategy can only win by choosing better actions, not by luck.
-- Headline numbers are expected values (success chance x amount collected), so they have no sampling noise. A discount counts as collecting only 95% of the amount.
-
-The action effects in the outcome model are assumptions, not measurements (for example, that an alternative payment method helps a bank decline more than a retry does). I have no real data on how well each action works, so I also report the result with the failure-specific bonuses switched off.
-
-Run:
-
-python simulation/recovery_simulator.py
-python simulation/baseline_comparison.py
-
-Baseline Comparison
-
-Strategies compared:
-
-- No recovery: do nothing.
-- Naive retry: retry every failed payment the customer allows contact for, with no guardrails.
-- Naive retry + guardrails: the same, but obeying RecoverX's guardrails. This shows what the safety rules alone cost.
-- Rules v1: my original hand-written RecoverX rules.
-- RecoverX: apply the guardrails (contact permission, at most 3 attempts, human review above Rs 50,000, no discount above Rs 20,000), then choose the action with the highest expected recovered revenue using the ML model's predicted probability.
-
-Results (revenue at risk: Rs 2.89 Cr; full numbers in `results/simulation_summary.json`):
+Revenue at risk: Rs 2.89 Cr. Full numbers: [`results/simulation_summary.json`](results/simulation_summary.json).
 
 | Strategy | Expected recovery | vs naive retry | Without action bonuses |
 |---|---|---|---|
-| Naive retry | 42.72% | - | 41.22% |
+| Naive retry (retry everything) | 42.72% | - | 41.22% |
 | Naive retry + guardrails | 41.58% | -2.67% | 40.23% (-2.40%) |
-| Rules v1 | 40.69% | -4.75% | 37.18% (-9.78%) |
-| RecoverX | 48.54% | +13.63% | 41.51% (+0.71%) |
+| Rules v1 (my original rules) | 40.69% | -4.75% | 37.18% (-9.78%) |
+| **RecoverX** | **48.54%** | **+13.63%** | 41.51% (+0.71%) |
 
-What I learned from this:
+### LLM agents (40 real calls, `openai/gpt-oss-120b` on Groq)
 
-- My first version of this comparison reported a 44.62% uplift, but it gave the naive strategy a flat 25% success chance while RecoverX's chance was computed differently. Scored fairly, the original rules were 4.75% worse than retrying everything, mainly because they sent 44% of transactions to human review.
-- The guardrails cost 2.67% of revenue compared with retrying everything. That is the price of the safety rules, and I think it is worth paying.
-- Almost all of RecoverX's gain comes from matching the action to the failure reason. Without the assumed action bonuses it is only 0.71% better than naive retry. So the result is only as good as the assumptions about action effects, which in a real system would have to come from A/B tests.
-- With these action effects, the best action depends on the failure reason, not on the ML probability, so the ML model does not change which action is chosen. It would matter if actions had costs that only pay off for likely recoveries (for example a human agent's time), which this simulation does not model.
-
-These are results from a synthetic simulation, so they should not be considered real-world Razorpay performance.
-
-LLM Agent Evaluation
-
-The simulation uses the rule-based policy, so it says nothing about the LLM agents. To measure the agents themselves, `evaluation/agent_eval.py` runs the full agent path (ML prediction, Diagnosis Agent, Decision Agent, guardrails) on a fixed random sample of failed transactions with real LLM calls, and records how often each agent's answer came from the LLM rather than its fallback, how often the guardrails had to override the LLM, how often it agreed with the RecoverX policy, latency, and expected revenue under the same outcome model.
-
-The agents only ever see the fields known when the payment fails (`agents/agent_input.py`). Earlier versions passed whole CSV rows to the LLM, including the `recovered` outcome column.
-
-Run (needs GROQ_API_KEY in .env; 2 LLM calls per transaction):
-
-python evaluation/agent_eval.py --n 40
-
-Results on 40 transactions (openai/gpt-oss-120b on Groq, seed 42; full records in `results/agent_eval.json`):
+Full records: [`results/agent_eval.json`](results/agent_eval.json).
 
 | Measure | Result |
 |---|---|
-| Answers that came from the LLM (not the fallback) | 100% (Diagnosis and Decision) |
+| Answers that came from the LLM (not the fallback) | 100% |
 | API errors | 0% |
 | Decisions the guardrails overrode | 20% (8 of 40) |
 | Final action same as the RecoverX policy | 67.5% |
 | Latency per transaction (two LLM calls) | 14.1 s median |
 | Expected recovery: agents / RecoverX policy / naive retry | 48.75% / 52.35% / 45.37% |
 
-What I learned from this:
+### What I learned
 
-- All 8 overrides came from one guardrail: "escalate if the ML probability is below 30%". The LLM chose a reasonable action (for example an alternative payment for an expired card), and the guardrail replaced it with human review. In the simulation that same rule is what made Rules v1 lose revenue, so it is the first thing I would reconsider.
-- On this sample the agent path beats naive retry (48.75% vs 45.37%) but trails the rule-based RecoverX policy (52.35%), which costs nothing and runs instantly. For decisions this simple, the rules are the better choice; the LLM's value is the written diagnosis and reasoning for each case, which the dashboard shows.
-- 40 transactions is a small sample, so treat these as indicative.
+- **My first evaluation was biased.** It reported a 44.62% uplift, but it gave the naive strategy a flat 25% success chance while RecoverX's chance was computed differently. Scored fairly, my original rules were 4.75% *worse* than retrying everything, mainly because they sent 44% of transactions to human review.
+- **The guardrails cost 2.67% of revenue.** That is the price of the safety rules, and I think it is worth paying.
+- **Most of RecoverX's gain depends on assumptions.** It comes from matching the action to the failure reason. With the assumed action bonuses switched off, RecoverX is only 0.71% better than naive retry. In a real system those effects would have to be measured with A/B tests.
+- **The LLM agents do not beat simple rules here.** They beat naive retry, but trail the rule-based policy, which is free and instant. All 8 guardrail overrides came from one rule ("escalate if the ML probability is below 30%"), the same kind of rule that made Rules v1 lose revenue. So the rules make the decision, and the LLM's value is the written diagnosis for each case.
 
+---
 
-Dashboard
+## Components
 
-I also built a Streamlit dashboard to make the project easier to understand and demonstrate.
+### 1. Synthetic dataset
 
-The dashboard shows:
+`data/generate_dataset.py` creates 50,000 transactions with Faker and NumPy: amount, payment method, status, failure reason, customer age and tenure, payment history, lifetime value, recovery attempts, time since failure, contact permission and the recovery outcome.
 
-Revenue at risk
-Recovered revenue
-Recovery rate
-Recovery by failure reason
-Recovery by payment method
-Recommended recovery actions
-Baseline vs RecoverX
-Live transaction analysis
+Each failed transaction also gets a ground-truth recovery chance (`true_recovery_probability`), which is what the `recovered` outcome is drawn from. The generator uses fixed seeds and a fixed start date, so it produces the same file every time.
 
-Run:
+```bash
+python data/generate_dataset.py
+python ml/eda.py              # failure and recovery patterns
+```
 
+### 2. ML recovery model
+
+`ml/train_model.py` compares Logistic Regression and Random Forest and keeps the better one. The saved model is Logistic Regression, with **0.75 ROC-AUC** on the held-out 20%.
+
+For context, even a perfect model that knew the true recovery chance would only reach about 0.81 on the same test set, because outcomes are random draws from that chance.
+
+```bash
+python ml/train_model.py
+```
+
+Example output:
+
+```json
+{"recovery_probability": 73.81, "recovery_level": "HIGH"}
+```
+
+### 3. Diagnosis Agent (LLM)
+
+`agents/diagnosis_agent.py` asks the LLM why the payment failed, given the failure reason, payment method, customer history, time since failure, recovery attempts, contact permission and the ML probability. It returns structured JSON:
+
+```json
+{
+  "diagnosis": "Payment failed due to a bank decline...",
+  "recovery_potential": "HIGH",
+  "key_factors": ["bank_declined", "strong payment history", "high customer lifetime value"],
+  "recommended_strategy": "ALTERNATIVE_PAYMENT"
+}
+```
+
+If the LLM returns invalid output or the API fails, a rule-based fallback answers instead, and the result is marked `"source": "fallback"`.
+
+### 4. Decision Agent (LLM)
+
+`agents/decision_agent.py` chooses one of `RETRY`, `ALTERNATIVE_PAYMENT`, `REMINDER`, `DISCOUNT`, `ESCALATE` or `DO_NOT_CONTACT` from the transaction, the ML prediction and the diagnosis:
+
+```json
+{"action": "ALTERNATIVE_PAYMENT", "confidence": 0.92, "reason": "Bank decline suggests using another payment method.", "source": "llm"}
+```
+
+It is validated and has the same kind of fallback.
+
+Both agents only ever see the fields known when a payment fails ([`agents/agent_input.py`](agents/agent_input.py)). Earlier versions passed whole CSV rows to the LLM, including the `recovered` outcome column, so the agent could see the answer.
+
+### 5. Guardrail engine
+
+`agents/guardrails.py` is deliberately deterministic. I did not want an LLM to trigger a payment action without a check. It:
+
+- forces `DO_NOT_CONTACT` if the customer has not allowed contact;
+- escalates after 3 recovery attempts, and above Rs 50,000;
+- blocks automatic discounts above Rs 20,000;
+- escalates when the ML probability is below 30%;
+- rejects any action that isn't on the allowed list.
+
+### 6. Action executor
+
+`agents/action_executor.py` performs the approved action (simulated: a retry, alternative payment options, a reminder, a 5% discount, or a hand-off to human review) and records it with a timestamp.
+
+---
+
+## How the simulation is kept fair
+
+`simulation/recovery_simulator.py` and `simulation/baseline_comparison.py` compare strategies on all 11,043 failed and abandoned transactions.
+
+- **Ground truth is hidden from the strategies.** Every strategy is scored against the ground-truth recovery chance, which no strategy ever sees.
+- **One outcome model for everyone.** [`simulation/outcome_model.py`](simulation/outcome_model.py) turns an action and that chance into a success chance, and scores every strategy with the same function.
+- **Shared random draws.** Every strategy uses the same draw per transaction, so a strategy can only win by choosing better actions.
+- **Expected values, not lucky draws.** Headline numbers are expected values (success chance × amount collected), so they have no sampling noise. A discount counts as collecting 95% of the amount.
+- **The assumptions are reported.** The action effects are assumptions (for example, that an alternative payment method helps a bank decline more than a retry does), so every result is also reported with the failure-specific bonuses switched off.
+
+The RecoverX policy ([`simulation/policies.py`](simulation/policies.py)) applies the hard guardrails, then picks the action with the highest expected recovered revenue, using the ML model's predicted probability.
+
+```bash
+python simulation/recovery_simulator.py
+python simulation/baseline_comparison.py
+python analytics/metrics.py
+```
+
+---
+
+## LLM agent evaluation
+
+The simulation uses the rule-based policy, so it says nothing about the LLM agents. [`evaluation/agent_eval.py`](evaluation/agent_eval.py) measures them directly. On a fixed random sample of failed transactions it runs the full path (ML prediction, Diagnosis Agent, Decision Agent, guardrails) with real LLM calls, and records:
+
+- whether each answer came from the LLM or its fallback;
+- how often the guardrails overrode it;
+- how often it agreed with the RecoverX policy;
+- latency;
+- expected revenue under the same outcome model.
+
+Rate-limit errors are retried instead of being counted as fallbacks.
+
+```bash
+python evaluation/agent_eval.py --n 40     # needs GROQ_API_KEY; 2 LLM calls per transaction
+```
+
+---
+
+## Dashboard
+
+`dashboard/app.py` is a Streamlit dashboard showing:
+
+- revenue at risk and recovered revenue;
+- recovery by failure reason and by payment method;
+- the action mix;
+- RecoverX against the baselines.
+
+Its **Live RecoverX Agent** tab runs the whole workflow on a transaction you pick: ML prediction, diagnosis, decision, guardrails and the final action.
+
+```bash
 streamlit run dashboard/app.py
+```
 
-The most important part of the dashboard is the Live RecoverX Agent.
+---
 
-I can select a failed transaction and run the complete workflow:
+## Running it locally
 
-Transaction
-     ↓
-ML Prediction
-     ↓
-Diagnosis Agent
-     ↓
-Decision Agent
-     ↓
-Guardrail Engine
-     ↓
-Action Executor
-     ↓
-Final Action
-Testing
+```bash
+git clone https://github.com/Ravi-Ratna-66/RazorPay-Buildathon.git
+cd RazorPay-Buildathon
+python -m venv venv
+venv\Scripts\activate            # macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
+echo GROQ_API_KEY=your-key > .env   # only needed for the LLM agents
+python main.py                   # one transaction through the full pipeline
+```
 
-I added automated tests using Pytest, and GitHub Actions runs them on every push. CI also re-runs the simulation and checks that it reproduces the committed results.
+---
 
-Run:
+## Testing
 
-pytest -v
+```bash
+pytest -v                        # 22 tests
+```
 
-Current result: 22 passed. The tests cover:
+The tests cover the ML prediction, guardrails, action executor, the outcome model (bonuses, caps, discount cost), the policies (guardrails first, suited actions, discount limit), that all strategies are scored with the same outcome model, and that the LLM agents never see outcome columns.
 
-ML prediction
-Guardrails
-Action Executor
-The outcome model (bonuses, caps, discount cost)
-The policies (guardrails first, suited actions, discount limit)
-That all strategies are scored with the same outcome model
-That the LLM agents never see outcome columns
+GitHub Actions runs them on every push, re-runs the simulation, and checks that it reproduces the committed results.
 
-Project Structure : 
+---
+
+## Limitations
+
+- **The data is synthetic,** and the action effects in the outcome model are assumptions, not measurements.
+- **The LLM evaluation used 40 transactions,** so treat it as indicative.
+- **The ML model doesn't use `recovery_attempts`.** That field is known when a payment fails and affects the true recovery chance, so adding it is the next thing I would try.
+- **The 30% escalation guardrail** is the main reason the LLM path trails the rule-based policy. Whether low-probability cases should go to a person is a business decision, so I left it in.
+
+---
+
+## Project structure
+
+```
 RazorPay-Buildathon/
-│
 ├── agents/
-│   ├── __init__.py
-│   ├── agent_input.py
+│   ├── agent_input.py        # what the LLM agents may see
 │   ├── diagnosis_agent.py
 │   ├── decision_agent.py
 │   ├── guardrails.py
 │   └── action_executor.py
-│
-├── analytics/
-│   └── metrics.py
-│
-├── dashboard/
-│   └── app.py
-│
+├── analytics/metrics.py
+├── dashboard/app.py
 ├── data/
 │   ├── generate_dataset.py
-│   ├── recovery_by_failure_reason.png
-│   └── recovery_by_payment_method.png
-│
+│   └── *.png                 # EDA charts
+├── evaluation/agent_eval.py
 ├── ml/
 │   ├── eda.py
-│   ├── predict.py
 │   ├── train_model.py
+│   ├── predict.py
 │   └── recovery_model.pkl
-│
-├── evaluation/
-│   └── agent_eval.py
-│
 ├── results/
 │   ├── simulation_summary.json
 │   └── agent_eval.json
-│
 ├── simulation/
-│   ├── baseline_comparison.py
-│   ├── outcome_model.py
-│   ├── policies.py
-│   └── recovery_simulator.py
-│
+│   ├── outcome_model.py      # shared outcome model
+│   ├── policies.py           # RecoverX, rules v1, naive retry
+│   ├── recovery_simulator.py
+│   └── baseline_comparison.py
 ├── tests/
-│   ├── test_agent_input.py
-│   ├── test_executor.py
-│   ├── test_guardrails.py
-│   ├── test_ml.py
-│   ├── test_outcome_model.py
-│   └── test_policies.py
-│
+├── .github/workflows/ci.yml
 ├── main.py
 ├── pytest.ini
-├── requirements.txt
-└── .gitignore
-Technologies I Used
-Machine Learning
-Python
-Scikit-learn
-Logistic Regression
-Random Forest
-Joblib
-Generative AI
-Groq API
-GPT-OSS-120B
-Data
-Pandas
-NumPy
-Faker
-Dashboard
-Streamlit
-Plotly
-Testing
-Pytest
+└── requirements.txt
+```
+
+## Tech stack
+
+Python · scikit-learn · Groq API (`openai/gpt-oss-120b`) · Pandas · NumPy · Faker · Streamlit · Plotly · Pytest · GitHub Actions
