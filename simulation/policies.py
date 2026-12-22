@@ -1,0 +1,80 @@
+"""
+Recovery strategies compared in the simulation.
+
+A policy maps one transaction (and, for RecoverX, the ML model's predicted
+recovery probability) to an action. Policies never see the outcome columns
+or the ground-truth recovery chance.
+"""
+from simulation.outcome_model import expected_revenue
+
+AUTO_RECOVERY_AMOUNT_LIMIT = 50000   # above this, a human decides
+DISCOUNT_AMOUNT_LIMIT = 20000        # no automatic discounts above this
+MAX_RECOVERY_ATTEMPTS = 3
+
+
+def guardrail_action(recovery_attempts, amount, contact_allowed):
+    """The action forced by a business rule, or None if no rule applies.
+    Same rules as agents/guardrails.py."""
+    if not contact_allowed:
+        return "DO_NOT_CONTACT"
+    if recovery_attempts >= MAX_RECOVERY_ATTEMPTS:
+        return "ESCALATE"
+    if amount > AUTO_RECOVERY_AMOUNT_LIMIT:
+        return "ESCALATE"
+    return None
+
+
+def recoverx_policy(probability, failure_reason, recovery_attempts, amount, contact_allowed):
+    """RecoverX: apply the guardrails, then choose the allowed action with
+    the highest expected recovered revenue, using the ML model's predicted
+    recovery probability (never the ground truth).
+
+    Note: with the assumed action effects in outcome_model.py, the best
+    action depends on the failure reason and the discount limit, not on the
+    probability itself, so the ML estimate does not change which action is
+    chosen. It would if actions had costs that only pay off for likely
+    recoveries (e.g. a human agent's time); that is not modelled.
+    """
+    forced = guardrail_action(recovery_attempts, amount, contact_allowed)
+    if forced:
+        return forced
+
+    candidates = ["RETRY", "ALTERNATIVE_PAYMENT", "REMINDER", "ESCALATE"]
+    if amount <= DISCOUNT_AMOUNT_LIMIT:
+        candidates.append("DISCOUNT")
+
+    return max(
+        candidates,
+        key=lambda action: expected_revenue(action, probability, failure_reason, amount),
+    )
+
+
+def rules_policy_v1(probability, failure_reason, recovery_attempts, amount, contact_allowed):
+    """The original hand-written RecoverX rules, kept for comparison.
+    They escalate every transaction below a 30% predicted probability,
+    which sends ~44% of failures to human review."""
+    forced = guardrail_action(recovery_attempts, amount, contact_allowed)
+    if forced:
+        return forced
+
+    if probability < 0.30:
+        return "ESCALATE"
+
+    if failure_reason == "network_error":
+        return "RETRY" if probability >= 0.60 else "ALTERNATIVE_PAYMENT"
+
+    if failure_reason == "bank_declined":
+        return "ALTERNATIVE_PAYMENT" if probability >= 0.60 else "RETRY"
+
+    if failure_reason in ("authentication_failed", "limit_exceeded", "card_expired"):
+        return "ALTERNATIVE_PAYMENT"
+
+    if failure_reason in ("checkout_abandoned", "insufficient_funds"):
+        return "REMINDER" if probability >= 0.60 else "ESCALATE"
+
+    return "ESCALATE"
+
+
+def naive_policy(contact_allowed):
+    """Retry every failed payment the customer allows contact for."""
+    return "RETRY" if contact_allowed else "DO_NOT_CONTACT"

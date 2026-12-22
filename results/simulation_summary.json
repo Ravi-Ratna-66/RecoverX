@@ -1,0 +1,77 @@
+{
+  "transactions": 11043,
+  "expected_with_assumed_action_effects": {
+    "revenue_at_risk": 28873676.32,
+    "strategies": {
+      "no_recovery": {
+        "expected_revenue": 0.0,
+        "recovery_rate": 0.0,
+        "vs_naive_pct": -100.0
+      },
+      "naive_retry": {
+        "expected_revenue": 12335509.3,
+        "recovery_rate": 0.4272,
+        "vs_naive_pct": 0.0
+      },
+      "naive_retry_with_guardrails": {
+        "expected_revenue": 12006224.71,
+        "recovery_rate": 0.4158,
+        "vs_naive_pct": -2.67
+      },
+      "rules_v1": {
+        "expected_revenue": 11749446.69,
+        "recovery_rate": 0.4069,
+        "vs_naive_pct": -4.75
+      },
+      "recoverx": {
+        "expected_revenue": 14016443.43,
+        "recovery_rate": 0.4854,
+        "vs_naive_pct": 13.63
+      }
+    }
+  },
+  "expected_without_failure_specific_bonuses": {
+    "revenue_at_risk": 28873676.32,
+    "strategies": {
+      "no_recovery": {
+        "expected_revenue": 0.0,
+        "recovery_rate": 0.0,
+        "vs_naive_pct": -100.0
+      },
+      "naive_retry": {
+        "expected_revenue": 11900516.9,
+        "recovery_rate": 0.4122,
+        "vs_naive_pct": 0.0
+      },
+      "naive_retry_with_guardrails": {
+        "expected_revenue": 11615423.38,
+        "recovery_rate": 0.4023,
+        "vs_naive_pct": -2.4
+      },
+      "rules_v1": {
+        "expected_revenue": 10736513.52,
+        "recovery_rate": 0.3718,
+        "vs_naive_pct": -9.78
+      },
+      "recoverx": {
+        "expected_revenue": 11984487.92,
+        "recovery_rate": 0.4151,
+        "vs_naive_pct": 0.71
+      }
+    }
+  },
+  "drawn_outcomes_shared_draws": {
+    "naive_retry_revenue": 12270326.04,
+    "recoverx_revenue": 14082607.78,
+    "naive_retry_transactions": 4812,
+    "recoverx_transactions": 5544
+  },
+  "recoverx_action_distribution": {
+    "ALTERNATIVE_PAYMENT": 4547,
+    "REMINDER": 1732,
+    "DISCOUNT": 1556,
+    "RETRY": 1474,
+    "ESCALATE": 1031,
+    "DO_NOT_CONTACT": 703
+  }
+}

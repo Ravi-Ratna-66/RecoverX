@@ -1,402 +1,119 @@
-import pandas as pd
-import numpy as np
-import joblib
+"""
+Simulate RecoverX on every failed or abandoned transaction.
 
+1. The ML model predicts a recovery probability from the transaction's
+   pre-outcome features only.
+2. RecoverX's policy (simulation/policies.py) picks an action from it.
+3. The shared outcome model (simulation/outcome_model.py) turns the action
+   and the transaction's ground-truth recovery chance into a success chance.
+4. One random draw per transaction decides the outcome. The draw is saved
+   (`outcome_draw`) so simulation/baseline_comparison.py scores the other
+   strategies with the SAME draws: a strategy wins only by choosing better
+   actions, never by luck.
+
+Run from the repository root:  python simulation/recovery_simulator.py
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import joblib  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from simulation.outcome_model import revenue_factor, success_probability  # noqa: E402
+from simulation.policies import recoverx_policy  # noqa: E402
 
 DATA_PATH = "data/transactions.csv"
 MODEL_PATH = "ml/recovery_model.pkl"
+OUTPUT_PATH = "data/recovery_simulation.csv"
+SEED = 42
+
+# The model's inputs: everything known before the outcome.
+FEATURES = [
+    "amount",
+    "transaction_type",
+    "payment_method",
+    "failure_reason",
+    "customer_age",
+    "customer_tenure_years",
+    "previous_successful_payments",
+    "previous_failed_payments",
+    "customer_lifetime_value",
+    "subscription_status",
+    "cart_value",
+    "time_since_failure_hours",
+    "contact_allowed",
+]
 
 
-def determine_action(
-    probability,
-    failure_reason,
-    recovery_attempts,
-    amount,
-    contact_allowed
-):
-    """
-    Determine a safe recovery action for large-scale simulation.
-    """
-
-    if not contact_allowed:
-        return "DO_NOT_CONTACT"
-
-    if recovery_attempts >= 3:
-        return "ESCALATE"
-
-    if amount > 50000:
-        return "ESCALATE"
-
-    if probability < 0.30:
-        return "ESCALATE"
-
-    if failure_reason == "network_error":
-
-        if probability >= 0.60:
-            return "RETRY"
-
-        return "ALTERNATIVE_PAYMENT"
-
-    if failure_reason == "bank_declined":
-
-        if probability >= 0.60:
-            return "ALTERNATIVE_PAYMENT"
-
-        return "RETRY"
-
-    if failure_reason == "authentication_failed":
-        return "ALTERNATIVE_PAYMENT"
-
-    if failure_reason == "checkout_abandoned":
-
-        if probability >= 0.60:
-            return "REMINDER"
-
-        return "ESCALATE"
-
-    if failure_reason == "insufficient_funds":
-
-        if probability >= 0.60:
-            return "REMINDER"
-
-        return "ESCALATE"
-
-    if failure_reason == "limit_exceeded":
-        return "ALTERNATIVE_PAYMENT"
-
-    if failure_reason == "card_expired":
-        return "ALTERNATIVE_PAYMENT"
-
-    return "ESCALATE"
+def load_failed_transactions(path=DATA_PATH):
+    df = pd.read_csv(path)
+    df = df[df["payment_status"].isin(["failed", "abandoned"])].copy()
+    # The dataset's own outcome columns are not used: every strategy gets
+    # its outcome from the shared outcome model instead.
+    return df.drop(columns=["recovered", "recovered_revenue"], errors="ignore")
 
 
-def simulate_outcome(
-    action,
-    probability,
-    transaction
-):
-    """
-    Simulate whether a recovery action succeeds.
-    """
+def add_recoverx_results(df, model, seed=SEED):
+    probabilities = model.predict_proba(df[FEATURES])[:, 1]
+    df["predicted_probability"] = probabilities
+    df["predicted_probability_percentage"] = probabilities * 100
 
-    amount = float(
-        transaction["amount"]
-    )
-
-    failure_reason = transaction[
-        "failure_reason"
+    df["recommended_action"] = [
+        recoverx_policy(float(p), reason, int(attempts), float(amount), bool(contact))
+        for p, reason, attempts, amount, contact in zip(
+            probabilities,
+            df["failure_reason"],
+            df["recovery_attempts"],
+            df["amount"],
+            df["contact_allowed"],
+        )
     ]
 
-    recovery_attempts = int(
-        transaction["recovery_attempts"]
-    )
-
-    if action == "DO_NOT_CONTACT":
-
-        success_probability = 0.0
-
-    elif action == "ESCALATE":
-
-        success_probability = (
-            probability * 0.60
+    df["action_success_probability"] = [
+        success_probability(action, float(true_p), reason)
+        for action, true_p, reason in zip(
+            df["recommended_action"],
+            df["true_recovery_probability"],
+            df["failure_reason"],
         )
+    ]
 
-    elif action == "RETRY":
-
-        success_probability = (
-            probability * 0.90
-        )
-
-        if failure_reason == "network_error":
-            success_probability += 0.10
-
-    elif action == "ALTERNATIVE_PAYMENT":
-
-        success_probability = (
-            probability * 0.95
-        )
-
-        if failure_reason in [
-            "bank_declined",
-            "authentication_failed",
-            "limit_exceeded",
-            "card_expired"
-        ]:
-            success_probability += 0.10
-
-    elif action == "REMINDER":
-
-        success_probability = (
-            probability * 0.85
-        )
-
-        if failure_reason == "checkout_abandoned":
-            success_probability += 0.10
-
-    elif action == "DISCOUNT":
-
-        success_probability = (
-            probability * 1.05
-        )
-
-    else:
-
-        success_probability = 0.0
-
-    #Repeated attempts reduce recovery effectiveness
-    success_probability -= (
-        recovery_attempts * 0.05
-    )
-
-    success_probability = np.clip(
-        success_probability,
-        0.0,
-        0.95
-    )
-
-    recovered = (
-        np.random.random()
-        < success_probability
-    )
-
-    if recovered:
-        recovered_revenue = amount
-    else:
-        recovered_revenue = 0.0
-
-    return (
-        bool(recovered),
-        float(recovered_revenue),
-        float(success_probability)
-    )
+    rng = np.random.default_rng(seed)
+    df["outcome_draw"] = rng.random(len(df))
+    df["simulated_recovered"] = df["outcome_draw"] < df["action_success_probability"]
+    collected = df["amount"] * df["recommended_action"].map(revenue_factor)
+    df["simulated_recovered_revenue"] = np.where(df["simulated_recovered"], collected, 0.0)
+    return df
 
 
 def run_simulation():
-    np.random.seed(42)
-    print("\n")
-    print("=" * 70)
-    print("                 RECOVERX SIMULATOR")
-    print("=" * 70)
+    df = load_failed_transactions()
+    model = joblib.load(MODEL_PATH)
+    df = add_recoverx_results(df, model)
 
-    #Load dataset
-    df = pd.read_csv(
-        DATA_PATH
+    at_risk = float(df["amount"].sum())
+    recovered = float(df["simulated_recovered_revenue"].sum())
+    expected = float(
+        (df["action_success_probability"] * df["amount"] * df["recommended_action"].map(revenue_factor)).sum()
     )
 
-    #Keep only failed and abandoned transactions
-    df = df[
-        df["payment_status"].isin([
-            "failed",
-            "abandoned"
-        ])
-    ].copy()
+    print("RecoverX simulation")
+    print("-" * 60)
+    print(f"Transactions processed:       {len(df):,}")
+    print(f"Revenue at risk:              Rs {at_risk:,.0f}")
+    print(f"Recovered revenue (drawn):    Rs {recovered:,.0f} ({recovered / at_risk:.2%})")
+    print(f"Recovered revenue (expected): Rs {expected:,.0f} ({expected / at_risk:.2%})")
+    print(f"Transactions recovered:       {int(df['simulated_recovered'].sum()):,} "
+          f"({df['simulated_recovered'].mean():.2%})")
+    print("\nAction distribution")
+    print(df["recommended_action"].value_counts().to_string())
 
-    # Remove the original outcome columns because the simulator will generate its own outcomes
-    original_columns = [
-        "recovered",
-        "recovered_revenue"
-    ]
-
-    for column in original_columns:
-
-        if column in df.columns:
-            df = df.drop(
-                columns=[column]
-            )
-
-    print(
-        f"\nTransactions to process: "
-        f"{len(df):,}"
-    )
-
-    #Load trained ML model
-    model = joblib.load(
-        MODEL_PATH
-    )
-
-    features = [
-        "amount",
-        "transaction_type",
-        "payment_method",
-        "failure_reason",
-        "customer_age",
-        "customer_tenure_years",
-        "previous_successful_payments",
-        "previous_failed_payments",
-        "customer_lifetime_value",
-        "subscription_status",
-        "cart_value",
-        "time_since_failure_hours",
-        "contact_allowed"
-    ]
-
-    X = df[features]
-
-    #Predict recovery probabilities
-    probabilities = model.predict_proba(
-        X
-    )[:, 1]
-
-    df["predicted_probability"] = (
-        probabilities
-    )
-
-    df["predicted_probability_percentage"] = (
-        probabilities * 100
-    )
-
-    #Determine recovery actions
-    df["recommended_action"] = df.apply(
-        lambda row: determine_action(
-            float(row["predicted_probability"]),
-            row["failure_reason"],
-            int(row["recovery_attempts"]),
-            float(row["amount"]),
-            bool(row["contact_allowed"])
-        ),
-        axis=1
-    )
-
-    #Simulate recovery outcomes
-    recovered_results = []
-    recovered_revenue_results = []
-    success_probability_results = []
-
-    for _, row in df.iterrows():
-
-        (
-            recovered,
-            recovered_revenue,
-            success_probability
-        ) = simulate_outcome(
-            row["recommended_action"],
-            float(row["predicted_probability"]),
-            row
-        )
-
-        recovered_results.append(
-            recovered
-        )
-
-        recovered_revenue_results.append(
-            recovered_revenue
-        )
-
-        success_probability_results.append(
-            success_probability
-        )
-
-    #Store simulator results
-    df["simulated_recovered"] = (
-        recovered_results
-    )
-
-    df["simulated_recovered_revenue"] = (
-        recovered_revenue_results
-    )
-
-    df["action_success_probability"] = (
-        success_probability_results
-    )
-
-    #Calculate metrics as scalar values
-    total_transactions = int(
-        len(df)
-    )
-
-    total_revenue_at_risk = float(
-        df["amount"].sum()
-    )
-
-    recovered_transactions = int(
-        df["simulated_recovered"].sum()
-    )
-
-    recovered_revenue = float(
-        df["simulated_recovered_revenue"].sum()
-    )
-
-    recovery_rate = float(
-        recovered_transactions
-        / total_transactions
-        * 100
-    )
-
-    if total_revenue_at_risk > 0:
-
-        revenue_recovery_rate = float(
-            recovered_revenue
-            / total_revenue_at_risk
-            * 100
-        )
-
-    else:
-
-        revenue_recovery_rate = 0.0
-
-    #Action distribution
-    action_counts = (
-        df["recommended_action"]
-        .value_counts()
-    )
-
-    #Print results
-    print("\nSimulation Results")
-    print("-" * 70)
-
-    print(
-        f"Total revenue at risk: "
-        f"₹{total_revenue_at_risk:,.2f}"
-    )
-
-    print(
-        f"Recovered revenue: "
-        f"₹{recovered_revenue:,.2f}"
-    )
-
-    print(
-        f"Revenue recovery rate: "
-        f"{revenue_recovery_rate:.2f}%"
-    )
-
-    print(
-        f"Recovered transactions: "
-        f"{recovered_transactions:,}"
-    )
-
-    print(
-        f"Transaction recovery rate: "
-        f"{recovery_rate:.2f}%"
-    )
-
-    print("\nAction Distribution")
-    print("-" * 70)
-
-    print(
-        action_counts
-    )
-
-    #Save results
-    output_path = (
-        "data/recovery_simulation.csv"
-    )
-
-    df.to_csv(
-        output_path,
-        index=False
-    )
-
-    print(
-        f"\nSimulation results saved to: "
-        f"{output_path}"
-    )
-
-    print("\n")
-    print("=" * 70)
-    print("             SIMULATION COMPLETE")
-    print("=" * 70)
+    df.to_csv(OUTPUT_PATH, index=False)
+    print(f"\nSaved: {OUTPUT_PATH}")
 
 
 if __name__ == "__main__":
-
     run_simulation()
