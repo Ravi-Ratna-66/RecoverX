@@ -5,6 +5,8 @@ import re
 from dotenv import load_dotenv
 from groq import Groq
 
+from agents.agent_input import agent_view
+
 
 load_dotenv()
 
@@ -359,6 +361,11 @@ def decide_recovery_action(
     diagnosis
 ):
 
+    # Never show the agent outcome columns (see agents/agent_input.py).
+    transaction = agent_view(transaction)
+    # The diagnosis' "source" is bookkeeping, not evidence.
+    diagnosis = {k: v for k, v in diagnosis.items() if k != "source"}
+
     transaction_data = json.dumps(
         transaction,
         indent=2,
@@ -525,7 +532,10 @@ Return ONLY the JSON object.
                         float(confidence),
 
                     "reason":
-                        str(reason)
+                        str(reason),
+
+                    "source":
+                        "llm"
                 }
 
 
@@ -544,11 +554,10 @@ Return ONLY the JSON object.
     )
 
 
-    return deterministic_decision(
-        transaction,
-        recovery_prediction,
-        diagnosis
-    )
+    return {
+        **deterministic_decision(transaction, recovery_prediction, diagnosis),
+        "source": "fallback",
+    }
 
 
 # Test the Decision Agent

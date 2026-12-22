@@ -6,6 +6,8 @@ import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
 
+from agents.agent_input import agent_view
+
 
 # ============================================================
 # API KEY CONFIGURATION
@@ -227,6 +229,9 @@ def diagnose_transaction(
     recovery_prediction
 ):
 
+    # Never show the agent outcome columns (see agents/agent_input.py).
+    transaction = agent_view(transaction)
+
     transaction_data = json.dumps(
         transaction,
         indent=2,
@@ -378,7 +383,7 @@ Return ONLY the JSON object.
                 for field in required_fields
             ):
 
-                return diagnosis
+                return {**diagnosis, "source": "llm"}
 
     except Exception as error:
 
@@ -397,10 +402,10 @@ Return ONLY the JSON object.
         "Using deterministic fallback."
     )
 
-    return fallback_diagnosis(
-        transaction,
-        recovery_prediction
-    )
+    return {
+        **fallback_diagnosis(transaction, recovery_prediction),
+        "source": "fallback",
+    }
 
 
 # ============================================================
