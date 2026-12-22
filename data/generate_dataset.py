@@ -97,7 +97,8 @@ customers_df = pd.DataFrame(customers)
 #Generate transaction records
 records = []
 
-start_date = datetime.now() - timedelta(days=365)
+# Fixed so the dataset is reproducible (was datetime.now() - 365 days).
+start_date = datetime(2025, 8, 21)
 
 for i in range(NUM_TRANSACTIONS):
 
@@ -477,6 +478,15 @@ for i in range(NUM_TRANSACTIONS):
             round(
                 revenue_at_risk,
                 2
+            ),
+
+        # Ground-truth recovery chance used to draw `recovered`. The
+        # simulator scores every strategy against this, never against
+        # the ML model's own estimate.
+        "true_recovery_probability":
+            round(
+                float(recovery_probability),
+                4
             ),
 
         "recovered":
