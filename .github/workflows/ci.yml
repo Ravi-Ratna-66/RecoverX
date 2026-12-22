@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Tests
+        run: pytest -q
+      - name: Simulation is reproducible
+        run: |
+          python simulation/recovery_simulator.py
+          python simulation/baseline_comparison.py
+          git show HEAD:results/simulation_summary.json > /tmp/committed.json
+          python - <<'PY'
+          import json, math
+          old = json.load(open("/tmp/committed.json"))
+          new = json.load(open("results/simulation_summary.json"))
+          for world in ("expected_with_assumed_action_effects", "expected_without_failure_specific_bonuses"):
+              for name, r in old[world]["strategies"].items():
+                  a, b = r["expected_revenue"], new[world]["strategies"][name]["expected_revenue"]
+                  assert math.isclose(a, b, rel_tol=1e-6, abs_tol=1.0), (world, name, a, b)
+          print("simulation results match the committed summary")
+          PY
