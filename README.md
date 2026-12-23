@@ -8,7 +8,7 @@ It combines a machine learning model, two LLM agents, a deterministic guardrail 
 
 **Live demo: [recoverx.streamlit.app](https://recoverx.streamlit.app/)**
 
-[![CI](https://github.com/Ravi-Ratna-66/RazorPay-Buildathon/actions/workflows/ci.yml/badge.svg)](https://github.com/Ravi-Ratna-66/RazorPay-Buildathon/actions/workflows/ci.yml)
+[![CI](https://github.com/Ravi-Ratna-66/RecoverX/actions/workflows/ci.yml/badge.svg)](https://github.com/Ravi-Ratna-66/RecoverX/actions/workflows/ci.yml)
 
 All data is synthetic. The results below come from a simulation, not from real payments.
 
@@ -216,8 +216,8 @@ streamlit run dashboard/app.py
 ## Running it locally
 
 ```bash
-git clone https://github.com/Ravi-Ratna-66/RazorPay-Buildathon.git
-cd RazorPay-Buildathon
+git clone https://github.com/Ravi-Ratna-66/RecoverX.git
+cd RecoverX
 python -m venv venv
 venv\Scripts\activate            # macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
@@ -251,7 +251,7 @@ GitHub Actions runs them on every push, re-runs the simulation, and checks that 
 ## Project structure
 
 ```
-RazorPay-Buildathon/
+RecoverX/
 ├── agents/
 │   ├── agent_input.py        # what the LLM agents may see
 │   ├── diagnosis_agent.py
