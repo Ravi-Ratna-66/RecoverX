@@ -61,12 +61,12 @@ Revenue at risk: Rs 2.89 Cr. Full numbers: [`results/simulation_summary.json`](r
 |---|---|---|---|
 | Naive retry (retry everything) | 42.72% | - | 41.22% |
 | Naive retry + guardrails | 41.58% | -2.67% | 40.23% (-2.40%) |
-| Rules v1 (my original rules) | 40.69% | -4.75% | 37.18% (-9.78%) |
-| **RecoverX** | **48.54%** | **+13.63%** | 41.51% (+0.71%) |
+| Rules v1 (my original rules) | 42.06% | -1.56% | 37.95% (-7.93%) |
+| **RecoverX** | **48.56%** | **+13.66%** | 41.70% (+1.17%) |
 
 ### LLM agents (40 real calls, `openai/gpt-oss-120b` on Groq)
 
-Full records: [`results/agent_eval.json`](results/agent_eval.json).
+These results were measured with the previous ML model (before the feature and validation changes). Full records: [`results/agent_eval.json`](results/agent_eval.json).
 
 | Measure | Result |
 |---|---|
@@ -79,10 +79,10 @@ Full records: [`results/agent_eval.json`](results/agent_eval.json).
 
 ### What I learned
 
-- **My first evaluation was biased.** It reported a 44.62% uplift, but it gave the naive strategy a flat 25% success chance while RecoverX's chance was computed differently. Scored fairly, my original rules were 4.75% *worse* than retrying everything, mainly because they sent 44% of transactions to human review.
+- **My first evaluation was biased.** It reported a 44.62% uplift, but it gave the naive strategy a flat 25% success chance while RecoverX's chance was computed differently. Scored fairly, my original rules are 1.56% *worse* than retrying everything, mainly because they send 39% of transactions to human review.
 - **The guardrails cost 2.67% of revenue.** That is the price of the safety rules, and I think it is worth paying.
-- **Most of RecoverX's gain depends on assumptions.** It comes from matching the action to the failure reason. With the assumed action bonuses switched off, RecoverX is only 0.71% better than naive retry. In a real system those effects would have to be measured with A/B tests.
-- **The LLM agents do not beat simple rules here.** They beat naive retry, but trail the rule-based policy, which is free and instant. All 8 guardrail overrides came from one rule ("escalate if the ML probability is below 30%"), the same kind of rule that made Rules v1 lose revenue. So the rules make the decision, and the LLM's value is the written diagnosis for each case.
+- **Most of RecoverX's gain depends on assumptions.** It comes from matching the action to the failure reason. With the assumed action bonuses switched off, RecoverX is only 1.17% better than naive retry. In a real system those effects would have to be measured with A/B tests.
+- **The LLM agents do not beat simple rules here** (measured with the previous ML model). They beat naive retry, but trail the rule-based policy, which is free and instant. All 8 guardrail overrides came from one rule ("escalate if the ML probability is below 30%"), the same kind of rule that made Rules v1 lose revenue. So the rules make the decision, and the LLM's value is the written diagnosis for each case.
 
 ---
 
@@ -101,9 +101,9 @@ python ml/eda.py              # failure and recovery patterns
 
 ### 2. ML recovery model
 
-`ml/train_model.py` compares Logistic Regression and Random Forest and keeps the better one. The saved model is Logistic Regression, with **0.75 ROC-AUC** on the held-out 20%.
+`ml/train_model.py` compares Logistic Regression and Random Forest and keeps the one with the higher ROC-AUC on a validation set. The saved model is Logistic Regression, with **0.77 ROC-AUC** on a separate test set that was not used to choose it.
 
-For context, even a perfect model that knew the true recovery chance would only reach about 0.81 on the same test set, because outcomes are random draws from that chance.
+The data is split 60/20/20 into training, validation and test sets. It covers only customers who allow contact, because the others are never contacted.
 
 ```bash
 python ml/train_model.py
@@ -112,7 +112,7 @@ python ml/train_model.py
 Example output:
 
 ```json
-{"recovery_probability": 73.81, "recovery_level": "HIGH"}
+{"recovery_probability": 86.45, "recovery_level": "VERY HIGH"}
 ```
 
 ### 3. Diagnosis Agent (LLM)
@@ -243,7 +243,6 @@ GitHub Actions runs them on every push, re-runs the simulation, and checks that 
 
 - **The data is synthetic,** and the action effects in the outcome model are assumptions, not measurements.
 - **The LLM evaluation used 40 transactions,** so treat it as indicative.
-- **The ML model doesn't use `recovery_attempts`.** That field is known when a payment fails and affects the true recovery chance, so adding it is the next thing I would try.
 - **The 30% escalation guardrail** is the main reason the LLM path trails the rule-based policy. Whether low-probability cases should go to a person is a business decision, so I left it in.
 
 ---

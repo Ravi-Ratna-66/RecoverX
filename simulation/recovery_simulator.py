@@ -45,6 +45,7 @@ FEATURES = [
     "cart_value",
     "time_since_failure_hours",
     "contact_allowed",
+    "recovery_attempts"
 ]
 
 

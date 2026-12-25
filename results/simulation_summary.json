@@ -19,14 +19,14 @@
         "vs_naive_pct": -2.67
       },
       "rules_v1": {
-        "expected_revenue": 11749446.69,
-        "recovery_rate": 0.4069,
-        "vs_naive_pct": -4.75
+        "expected_revenue": 12143336.85,
+        "recovery_rate": 0.4206,
+        "vs_naive_pct": -1.56
       },
       "recoverx": {
-        "expected_revenue": 14016443.43,
-        "recovery_rate": 0.4854,
-        "vs_naive_pct": 13.63
+        "expected_revenue": 14020045.82,
+        "recovery_rate": 0.4856,
+        "vs_naive_pct": 13.66
       }
     }
   },
@@ -49,27 +49,27 @@
         "vs_naive_pct": -2.4
       },
       "rules_v1": {
-        "expected_revenue": 10736513.52,
-        "recovery_rate": 0.3718,
-        "vs_naive_pct": -9.78
+        "expected_revenue": 10956413.11,
+        "recovery_rate": 0.3795,
+        "vs_naive_pct": -7.93
       },
       "recoverx": {
-        "expected_revenue": 11984487.92,
-        "recovery_rate": 0.4151,
-        "vs_naive_pct": 0.71
+        "expected_revenue": 12039324.13,
+        "recovery_rate": 0.417,
+        "vs_naive_pct": 1.17
       }
     }
   },
   "drawn_outcomes_shared_draws": {
     "naive_retry_revenue": 12270326.04,
-    "recoverx_revenue": 14082607.78,
+    "recoverx_revenue": 14107288.18,
     "naive_retry_transactions": 4812,
-    "recoverx_transactions": 5544
+    "recoverx_transactions": 5555
   },
   "recoverx_action_distribution": {
-    "ALTERNATIVE_PAYMENT": 4547,
-    "REMINDER": 1732,
-    "DISCOUNT": 1556,
+    "ALTERNATIVE_PAYMENT": 4549,
+    "DISCOUNT": 1785,
+    "REMINDER": 1501,
     "RETRY": 1474,
     "ESCALATE": 1031,
     "DO_NOT_CONTACT": 703

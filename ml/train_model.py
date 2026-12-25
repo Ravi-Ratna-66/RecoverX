@@ -30,7 +30,7 @@ df = df[
         "abandoned"
     ])
 ].copy()
-
+df = df[df["contact_allowed"]].copy()
 #Features available when RecoverX analyzes a transaction
 features = [
     "amount",
@@ -45,7 +45,7 @@ features = [
     "subscription_status",
     "cart_value",
     "time_since_failure_hours",
-    "contact_allowed"
+    "recovery_attempts"
 ]
 
 target = "recovered"
@@ -69,7 +69,8 @@ numerical_features = [
     "previous_failed_payments",
     "customer_lifetime_value",
     "cart_value",
-    "time_since_failure_hours"
+    "time_since_failure_hours",
+    "recovery_attempts"
 ]
 
 #Preprocessing for categorical features
@@ -118,7 +119,13 @@ X_train, X_test, y_train, y_test = train_test_split(
     random_state=42,
     stratify=y
 )
-
+X_train, X_val, y_train, y_val = train_test_split(
+    X_train,
+    y_train,
+    test_size = 0.25,
+    random_state = 42,
+    stratify = y_train
+)
 #Train Logistic Regression
 logistic_model = Pipeline([
     (
@@ -142,15 +149,15 @@ logistic_model.fit(
 )
 
 logistic_predictions = logistic_model.predict(
-    X_test
+    X_val
 )
 
 logistic_probabilities = logistic_model.predict_proba(
-    X_test
+    X_val
 )[:, 1]
 
 logistic_auc = roc_auc_score(
-    y_test,
+    y_val,
     logistic_probabilities
 )
 
@@ -160,7 +167,7 @@ print(
     "Accuracy:",
     round(
         accuracy_score(
-            y_test,
+            y_val,
             logistic_predictions
         ),
         4
@@ -171,7 +178,7 @@ print(
     "Precision:",
     round(
         precision_score(
-            y_test,
+            y_val,
             logistic_predictions
         ),
         4
@@ -182,7 +189,7 @@ print(
     "Recall:",
     round(
         recall_score(
-            y_test,
+            y_val,
             logistic_predictions
         ),
         4
@@ -193,7 +200,7 @@ print(
     "F1 Score:",
     round(
         f1_score(
-            y_test,
+            y_val,
             logistic_predictions
         ),
         4
@@ -212,7 +219,7 @@ print("\nClassification Report:")
 
 print(
     classification_report(
-        y_test,
+        y_val,
         logistic_predictions
     )
 )
@@ -244,15 +251,15 @@ random_forest_model.fit(
 )
 
 random_forest_predictions = (
-    random_forest_model.predict(X_test)
+    random_forest_model.predict(X_val)
 )
 
 random_forest_probabilities = (
-    random_forest_model.predict_proba(X_test)[:, 1]
+    random_forest_model.predict_proba(X_val)[:, 1]
 )
 
 random_forest_auc = roc_auc_score(
-    y_test,
+    y_val,
     random_forest_probabilities
 )
 
@@ -262,7 +269,7 @@ print(
     "Accuracy:",
     round(
         accuracy_score(
-            y_test,
+            y_val,
             random_forest_predictions
         ),
         4
@@ -273,7 +280,7 @@ print(
     "Precision:",
     round(
         precision_score(
-            y_test,
+            y_val,
             random_forest_predictions
         ),
         4
@@ -284,7 +291,7 @@ print(
     "Recall:",
     round(
         recall_score(
-            y_test,
+            y_val,
             random_forest_predictions
         ),
         4
@@ -295,7 +302,7 @@ print(
     "F1 Score:",
     round(
         f1_score(
-            y_test,
+            y_val,
             random_forest_predictions
         ),
         4
@@ -314,7 +321,7 @@ print("\nClassification Report:")
 
 print(
     classification_report(
-        y_test,
+        y_val,
         random_forest_predictions
     )
 )
@@ -333,6 +340,11 @@ else:
     best_model_name = "Logistic Regression"
     best_auc = logistic_auc
 
+test_auc = roc_auc_score(
+    y_test,
+    best_model.predict_proba(X_test)[:, 1]
+)
+print("Test ROC-AUC:", round(test_auc, 4))
 
 #Save the best model
 joblib.dump(

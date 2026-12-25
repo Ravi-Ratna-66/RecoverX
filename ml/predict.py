@@ -91,7 +91,9 @@ if __name__ == "__main__":
             4,
 
         "contact_allowed":
-            True
+            True,
+        "recovery_attempts":
+            0
     }
 
     result = predict_recovery(

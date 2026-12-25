@@ -35,11 +35,13 @@ def recoverx_policy(probability, failure_reason, recovery_attempts, amount, cont
     the highest expected recovered revenue, using the ML model's predicted
     recovery probability (never the ground truth).
 
-    Note: with the assumed action effects in outcome_model.py, the best
-    action depends on the failure reason and the discount limit, not on the
-    probability itself, so the ML estimate does not change which action is
-    chosen. It would if actions had costs that only pay off for likely
-    recoveries (e.g. a human agent's time); that is not modelled.
+    Note: with the assumed action effects in outcome_model.py, the failure
+    reason and the discount limit decide most actions. The probability
+    changes the choice in two cases, both only where a discount is allowed:
+      - checkout_abandoned: REMINDER up to about 0.68, then DISCOUNT, whose
+        higher multiplier outgrows the reminder's fixed +0.10 bonus;
+      - predictions around 0.95 and above, where the cap on success chance
+        makes a discount not worth the 5% it gives away.
     """
     forced = guardrail_action(recovery_attempts, amount, contact_allowed)
     if forced:
@@ -58,7 +60,7 @@ def recoverx_policy(probability, failure_reason, recovery_attempts, amount, cont
 def rules_policy_v1(probability, failure_reason, recovery_attempts, amount, contact_allowed):
     """The original hand-written RecoverX rules, kept for comparison.
     They escalate every transaction below a 30% predicted probability,
-    which sends ~44% of failures to human review."""
+    which sends ~39% of failures to human review."""
     forced = guardrail_action(recovery_attempts, amount, contact_allowed)
     if forced:
         return forced
